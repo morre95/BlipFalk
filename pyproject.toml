@@ -1,6 +1,6 @@
 [project]
 name = "blipfalk"
-version = "0.2.0"
+version = "0.2.1"
 description = "BlipFalk – lokal mätning av Bluetooth-signal för Omarchy"
 readme = "README.md"
 requires-python = ">=3.12"

@@ -1,4 +1,4 @@
-# BlipFalk 0.2.0
+# BlipFalk 0.2.1
 
 ![BlipFalk i sökläge med simulerad signal](docs/screenshots/search.png)
 
@@ -38,7 +38,7 @@ Starta följning och tryck **F11**. Sökläget förstorar signalen och trenden. 
 2. Starta skanning och öppna **Enheter → Hitta rätt signal**. Mät med mobilen nära, i ett annat rum och nära igen. [Kontrollera vilken adress du följer](docs/s24.md) innan du väljer en rad och trycker **Starta följning**.
 3. Öppna **S24 Discovery Lab** och välj **Låst skärm**. Markera **Egen testutrustning**. Ange din kontrollmetod och markera styrkt identitet endast när du har separat stöd för det.
 4. Stäng telefonens Bluetooth-inställningar, lås skärmen och håll telefon och dator stilla. Välj **Starta test** och vänta 05:00 utan paus.
-5. Kontrollera provfrekvens, längsta uppehåll och slutsignal. Välj **Exportera** och **Öppna rapport**. Upprepa rörelseprovet separat.
+5. Kontrollera provfrekvens, längsta uppehåll och slutsignal. Välj **Exportera** och vänta på bekräftelsen. **Öppna rapport** visar HTML-filen och **Öppna mapp** visar rapporterna för det aktuella läget. Kontrollera att filerna finns innan du går vidare.
 
 ## Kommandon
 

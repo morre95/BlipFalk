@@ -1,19 +1,23 @@
-# BlipFalk 0.2.0 på laptopen
+# BlipFalk 0.2.1 på laptopen
 
 ## Starta från versionsarkivet
 
-Kopiera `BlipFalk-0.2.0.tar.gz` till en tom mapp på laptopen. Packa upp den där så att en eventuell tidigare projektkopia finns kvar.
+Kopiera `BlipFalk-0.2.1.tar.gz` till en tom mapp på laptopen. Packa upp den där så att en eventuell tidigare projektkopia finns kvar.
 
 ```bash
-tar -xzf BlipFalk-0.2.0.tar.gz
-cd BlipFalk-0.2.0
+tar -xzf BlipFalk-0.2.1.tar.gz
+cd BlipFalk-0.2.1
 uv sync --locked
 uv run blipfalk --version
 uv run blipfalk --diagnostics
 uv run blipfalk
 ```
 
-Versionskommandot ska visa **BlipFalk 0.2.0**. Första installationen kan behöva internet för beroenden. Starta från den nya mappen om en äldre menyikon pekar på en annan installation.
+Versionskommandot ska visa **BlipFalk 0.2.1**. Första installationen kan behöva internet för beroenden. Starta från den nya mappen om en äldre menyikon pekar på en annan installation.
+
+## Prova exporten först
+
+I **S24 Discovery Lab** visas sökvägen under **Testresultat**. Mappen skapas först när något skrivs där. Starta skanning i det läge du vill testa, välj **Grundtest** utan vald signal och bekräfta egen testutrustning. Starta testet och välj **Avbryt** efter några sekunder. Ett avbrutet test ger **INCONCLUSIVE** och går att exportera. Välj **Exportera**, vänta på bekräftelsen och klicka på **Öppna mapp**. Kontrollera att den nya tidsstämplade undermappen innehåller `blipfalk.json`, `blipfalk.csv` och `blipfalk.html`. Detta kontrollerar endast sparandet.
 
 ## Checklista för fysisk provning
 
@@ -59,3 +63,16 @@ Rapporterna finns normalt i `~/.local/share/blipfalk/physical/standard/` med en 
 | Upptäckbarhet | | Öppet och låst, antal prov och slutsignal per steg |
 | Låst skärm | | Antal prov, längsta lucka och slutsignal |
 | Rörelse | | Filter, rätt, fel, osäkra och fördröjning |
+
+### Om rapportmappen saknas
+
+Leta på datorn och användarkontot där du körde testet. Om **Öppna rapport** finns kvar i labbet, använd den och kontrollera den lokala sökvägen i webbläsaren. JSON och CSV ligger bredvid HTML-filen. Om du ser ett osparat test, exportera och vänta på bekräftelsen innan du stänger appen eller byter test.
+
+BlipFalk använder `XDG_DATA_HOME` om variabeln har ett värde. Annars används `~/.local/share`. Följande kommandon visar sökvägen och letar efter rapporter för både vanliga och parkopplade fysiska prov utan att ändra filerna.
+
+```bash
+printf '%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}/blipfalk"
+find "${XDG_DATA_HOME:-$HOME/.local/share}/blipfalk/physical" -name 'blipfalk.json' -print
+```
+
+Om skrivbordets startare har en annan miljö än terminalen kan du söka i hela hemkatalogen med `find "$HOME" -iname blipfalk.json -o -iname blipfalk.html`. Filerna i projektets `docs/example/` är simulerade exempel. Vid ett exportfel, kontrollera **Ctrl+D → Händelselogg** innan du stänger appen. Att själv skapa en tom mapp återställer inga testresultat.

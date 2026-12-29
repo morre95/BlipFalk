@@ -15,14 +15,19 @@ def mask(text):
     return ADDRESS.sub("••:••:••:••:••:••", str(text))
 
 
-def directory(simulation, paired=False):
+def report_folder(simulation, paired=False):
+    """Resolve the destination for display without creating an empty folder."""
     data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    folder = (
-        data
+    return (
+        data.absolute()
         / "blipfalk"
         / ("simulation" if simulation else "physical")
         / ("paired" if paired else "standard")
     )
+
+
+def directory(simulation, paired=False):
+    folder = report_folder(simulation, paired)
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     return folder
 

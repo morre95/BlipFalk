@@ -73,7 +73,18 @@ Sheet {
             ActionButton { objectName: "open"; text: "Öppna rapport"; visible: !!st.report; onClicked: win.act("open") }
         }
         Note { text: lab.result || "Avsluta ett test för att exportera JSON, CSV och HTML."; color: lab.result ? Theme.cyan : Theme.sub }
+        Note { visible: !!st.exportError; text: st.exportError; color: Theme.bad }
+        Note {
+            visible: lab.state==="done" && !st.report && !st.exporting && !st.exportError
+            text: "Resultatet är inte sparat. Exportera med Ctrl+E innan du byter test eller avslutar."
+            color: Theme.warn
+        }
         ActionButton { visible: lab.recheck; enabled: !st.exporting; text: "Jag har kontrollerat identiteten igen"; onClicked: win.act("recheck") }
+        RowLayout {
+            Layout.fillWidth: true
+            Note { text: "Rapportmapp  ·  "+st.reportFolder; size: 12; mono: true; wrapMode: Text.WrapAnywhere }
+            ActionButton { objectName: "openFolder"; text: "Öppna mapp"; onClicked: win.act("openFolder") }
+        }
         Repeater { model: lab.results; Note { required property string modelData; text: modelData; size: 13 } }
         Note { visible: !!st.report; text: st.report; size: 12; mono: true }
         Note { visible: st.sim; text: "SIMULATION MODE   ·   Resultatet säger inget om en fysisk telefon."; color: Theme.warn; size: 13 }

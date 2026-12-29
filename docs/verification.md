@@ -3,8 +3,13 @@
 ## Fysisk provning på laptop
 
 - [x] Användaren har provat BlipFalk på sin laptop och uppger att appen fungerar bra.
+- [x] Användaren uppger att alla tester har genomförts och att export har begärts på laptopen. Sökningen i hemkatalogen hittade endast projektets exempelrapporter.
 
 Det finns ännu inga rapporter här som visar vilken signal som följdes, skärmläge eller träffsäkerhet vid rörelse på laptopen. [Checklistan för laptopprovet](laptop.md#checklista-för-fysisk-provning) skiljer genomförda försök från godkända resultat. Den stationära datorns mätningar redovisas separat.
+
+## Rapportexport i 0.2.1
+
+I en lokal reproduktion avbröts exporten om appen stängdes innan skrivuppgiften hunnit starta. Orsaken till de saknade laptoprapporterna är fortfarande okänd. Nu inväntas en begärd export under normal avstängning. Testerna kontrollerar alla tre filer vid omedelbart avslut, mappval med och utan XDG-inställning, synligt skrivfel, nytt exportförsök och att mappen kan öppnas efter testbyte.
 
 ## Sökläge och inställningar i 0.2.0
 

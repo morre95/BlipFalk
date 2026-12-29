@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import json
 
@@ -108,6 +109,42 @@ def test_stability_recheck():
     assert lab.report()["result"] == "PASS"
     lab.uncertain = True
     assert lab.report()["result"] == "INCONCLUSIVE"
+
+
+def test_default_report_folder_without_xdg(monkeypatch, tmp_path):
+    from blipfalk.storage.reports import report_folder
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    root = tmp_path / ".local/share/blipfalk"
+    assert report_folder(False) == root / "physical/standard"
+    assert report_folder(False, True) == root / "physical/paired"
+    assert not root.exists()
+
+
+def test_export_survives_immediate_shutdown(monkeypatch, tmp_path):
+    from blipfalk.bluetooth.simulation import SimulationBackend
+    from blipfalk.ui.controller import Controller
+
+    async def run():
+        ctl = Controller(SimulationBackend(), asyncio.get_running_loop())
+        await asyncio.gather(*ctl.tasks)
+        ctl.experiment = new(0)
+        ctl.experiment.start(0)
+        ctl.experiment.add(sample(1))
+        ctl.experiment.tick(60)
+        ctl.action("export", {})
+        assert ctl.exporting
+        # No event loop iteration between the shortcut and closing the window.
+        await ctl.shutdown()
+        assert not ctl.exporting and not ctl.tasks
+        assert ctl.report and not ctl.export_error
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    asyncio.run(run())
+    paths = list(tmp_path.glob("blipfalk/simulation/standard/*/blipfalk.*"))
+    assert sorted(p.suffix for p in paths) == [".csv", ".html", ".json"]
+    assert all(p.stat().st_size for p in paths)
 
 
 def test_exports_are_local_and_separated(monkeypatch, tmp_path):

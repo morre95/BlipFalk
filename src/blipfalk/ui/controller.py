@@ -19,7 +19,7 @@ from blipfalk.signal.comparison import MIN_DELTA, MIN_SAMPLES, MIN_SPAN, Compari
 from blipfalk.signal.lab import COMMON, CRITERIA, INSTRUCTIONS, TESTS, Experiment, plan
 from blipfalk.signal.processing import FILTERS, LEVELS, LOST, Config, Processor
 from blipfalk.storage import preferences
-from blipfalk.storage.reports import directory, export, mask
+from blipfalk.storage.reports import directory, export, mask, report_folder
 
 WAITING_RSSI = "Väntar på RSSI"
 
@@ -77,6 +77,8 @@ class Controller(QObject):
         self.frozen = None
         self.report = ""
         self.exporting = False
+        self.export_task = None
+        self.export_error = ""
         self.notice = "Starta skanning och välj en egen testenhet."
         self.test = 0
         self.minutes = 5
@@ -100,6 +102,7 @@ class Controller(QObject):
                 self.log("ERROR", issue(task.exception()))
 
         task.add_done_callback(done)
+        return task
 
     def log(self, level, msg):
         msg = mask(msg)
@@ -216,7 +219,9 @@ class Controller(QObject):
     async def shutdown(self):
         self.audio.stop()
         for task in list(self.tasks):
-            task.cancel()
+            # A requested export may not yet have reached the writer thread.
+            if task is not self.export_task:
+                task.cancel()
         await asyncio.gather(*self.tasks, return_exceptions=True)
         await self.stop("Avslutar")
         self.writer.shutdown(wait=True)
@@ -528,6 +533,8 @@ class Controller(QObject):
             "logs": [list(x) for x in (self.frozen if self.frozen is not None else self.logs)],
             "frozen": self.frozen is not None,
             "report": self.report,
+            "reportFolder": str(report_folder(self.sim, self.paired)),
+            "exportError": self.export_error,
             "exporting": self.exporting,
         }
         self.changed.emit()
@@ -549,6 +556,10 @@ class Controller(QObject):
             if (i - start) % stride == 0 or p.gap or i == len(samples) - 1 or samples[i + 1].gap:
                 points.append([(p.t - begin) / (now - begin), p.raw, p.filtered, p.peak, p.gap])
         return {"points": points, "span": now - begin}
+
+    def clear_report(self):
+        self.report = ""
+        self.export_error = ""
 
     def begin_test(self, args):
         if self.comparison:
@@ -583,20 +594,30 @@ class Controller(QObject):
             "seed": getattr(self.backend, "seed", None),
         }
         self.experiment = Experiment(self.test, self.minutes, self.config, meta)
-        self.report = ""
+        self.clear_report()
         self.experiment.start(clock())
         self.log("INFO", "Test pågår · " + TESTS[self.test])
 
     async def write_report(self, lab):
         try:
-            # Qt pumps the asyncio loop even where a socketpair wakeup is blocked.
-            future = self.writer.submit(lambda: export(lab.report()))
-            output = await asyncio.wrap_future(future)
+            future = asyncio.wrap_future(self.writer.submit(lambda: export(lab.report())))
+            # The Qt timer stops on exit. A timed wait also works on systems
+            # where the asyncio loop cannot be woken from another thread.
+            while not future.done():
+                await asyncio.wait({future}, timeout=0.1)
+            output = future.result()
             if self.experiment is lab:
                 self.report = str(output)
             self.log("INFO", "JSON, CSV och HTML sparade. Öppna rapporten i S24 Discovery Lab.")
+        except (OSError, ValueError, TypeError, RuntimeError) as exc:
+            error = "Exporten misslyckades. " + issue(exc)
+            if self.experiment is lab:
+                self.export_error = error
+            self.log("ERROR", error)
         finally:
             self.exporting = False
+            self.export_task = None
+            self.refresh()
 
     @Slot(str, "QVariantMap")
     def action(self, name, args):
@@ -649,7 +670,7 @@ class Controller(QObject):
                 self.log("INFO", "Följer kandidaten under återstoden av grundtestet.")
                 return
             self.experiment = None
-            self.report = ""
+            self.clear_report()
             self.log("INFO", "Kandidat vald för sessionen. Starta följning för mätning.")
         elif name == "follow" and self.selected and self.scanning:
             if self.follow:
@@ -680,14 +701,23 @@ class Controller(QObject):
                 path = directory(self.sim, self.paired) / f"blipfalk-{int(now * 1000)}.log"
                 path.write_text(content, encoding="utf-8")
                 self.log("INFO", f"Logg sparad · {path}")
+        elif name == "openFolder":
+            folder = report_folder(self.sim, self.paired)
+            if not folder.is_dir():
+                raise ValueError(
+                    "Ingen rapportmapp hittades i detta läge. Kontrollera sökvägen i labbet."
+                )
+            if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))):
+                raise RuntimeError(f"Öppna mappen manuellt · {folder}")
         elif name == "open" and self.report:
             if not QDesktopServices.openUrl(QUrl.fromLocalFile(self.report)):
                 raise RuntimeError("Öppna filen manuellt · " + self.report)
         elif name == "export" and not self.exporting:
             if not lab or lab.state != "done":
                 raise ValueError("Avsluta först ett eget test i S24 Discovery Lab.")
+            self.export_error = ""
             self.exporting = True
-            self.spawn(self.write_report(lab))
+            self.export_task = self.spawn(self.write_report(lab))
         elif name == "test":
             self.begin_test(a)
         elif (
@@ -701,7 +731,7 @@ class Controller(QObject):
             if not note:
                 raise ValueError("Ange hur du har kontrollerat kandidaten.")
             lab.meta.update(note=note, verified=True)
-            self.report = ""
+            self.clear_report()
             self.log("INFO", "Manuell identitetskontroll antecknad.")
         elif name == "pause" and self.testing:
             lab.pause(now)
@@ -713,13 +743,13 @@ class Controller(QObject):
             lab.mark(now, mask(value))
         elif name == "recheck" and lab and lab.index == 5 and lab.state == "done":
             lab.rechecked = True
-            self.report = ""
+            self.clear_report()
         elif name == "uncertain" and lab:
             lab.uncertain = True
-            self.report = ""
+            self.clear_report()
         elif name in ("minutes", "experiment") and not self.testing:
             self.experiment = None
-            self.report = ""
+            self.clear_report()
             if name == "minutes":
                 self.minutes = value
             else:
@@ -772,5 +802,5 @@ class Controller(QObject):
             self.clear_selection()
             self.devices.clear()
             self.experiment = None
-            self.report = ""
+            self.clear_report()
             self.spawn(self.probe())

@@ -26,7 +26,8 @@ def test_qt_workflow(tmp_path, monkeypatch):
     opened = []
 
     def open_local(url):
-        opened.append(Path(url.toLocalFile()).read_text())
+        path = Path(url.toLocalFile())
+        opened.append(path if path.is_dir() else path.read_text())
         return True
 
     monkeypatch.setattr(QDesktopServices, "openUrl", open_local)
@@ -43,6 +44,10 @@ def test_qt_workflow(tmp_path, monkeypatch):
             try:
                 QTest.qWait(480)
                 assert not app.windowIcon().isNull()
+                folder = tmp_path / "blipfalk/simulation/standard"
+                assert ctl.state["reportFolder"] == str(folder) and not folder.exists()
+                ctl.action("openFolder", {})
+                assert not folder.exists() and not opened
                 assert "SIMULATION MODE" in win.title()
                 key(Qt.Key_D, Qt.ControlModifier)
                 assert win.property("page") == 3
@@ -119,8 +124,18 @@ def test_qt_workflow(tmp_path, monkeypatch):
                 ctl.experiment.started -= 300
                 QTest.qWait(350)
                 assert not ctl.testing
+                with monkeypatch.context() as broken:
+
+                    def fail_export(report):
+                        raise PermissionError("Skrivning nekad")
+
+                    broken.setattr("blipfalk.ui.controller.export", fail_export)
+                    click(win, "export")
+                    QTest.qWait(300)
+                    assert not ctl.report and "Skrivning nekad" in ctl.state["exportError"]
                 key(Qt.Key_E, Qt.ControlModifier)
                 QTest.qWait(500)
+                assert not ctl.state["exportError"]
                 assert (
                     ctl.report
                     and json.loads(Path(ctl.report).with_suffix(".json").read_text())["result"]
@@ -129,6 +144,10 @@ def test_qt_workflow(tmp_path, monkeypatch):
                 click(win, "open")
                 assert "SIMULATION MODE" in opened[0]
                 ctl.action("experiment", {"value": 4})
+                QTest.qWait(100)
+                assert not ctl.state["report"]
+                click(win, "openFolder")
+                assert opened[-1] == folder and len(list(folder.glob("*/blipfalk.json"))) == 1
                 ctl.action("test", {"own": True, "note": "", "verified": False, "phone": "demo"})
                 QTest.qWait(200)
                 key(Qt.Key_M)
