@@ -1,10 +1,16 @@
 # BlipFalk – verifiering 29 december 2026
 
+## Fysisk provning på laptop
+
+- [x] Användaren har provat BlipFalk på sin laptop och uppger att appen fungerar bra.
+
+Det finns ännu inga rapporter här som visar vilken signal som följdes, skärmläge eller träffsäkerhet vid rörelse på laptopen. [Checklistan för laptopprovet](laptop.md#checklista-för-fysisk-provning) skiljer genomförda försök från godkända resultat. Den stationära datorns mätningar redovisas separat.
+
 ## Sökläge och inställningar i 0.2.0
 
 75 automatiska tester passerade. Qt-testet kontrollerar bland annat sex inkommande prov mellan två vyuppdateringar, helskärm och återgång, markeringar med M och F samt att tangenttryck i ett textfält och under paus lämnar rörelseprovet orört. Ändringar i filter och mätfönster provades via gränssnittet. Ny instans av kontrollern läste sparade inställningar utan att återskapa ett enhetsval, en aktiv skanning, aktiverat ljud eller parkopplingsläget.
 
-[Sökläget](screenshots/search.png) provades med simulerad radio. En simulerad tidslucka på 60 s avbröt följningen innan nästa observation togs emot. Ett separat simulerat adapterbortfall avbröt skanning och labbtest. Fysisk vila, urkoppling och hela S24-protokollet på laptopen återstår enligt [laptopguiden](laptop.md).
+[Sökläget](screenshots/search.png) provades med simulerad radio. En simulerad tidslucka på 60 s avbröt följningen innan nästa observation togs emot. Ett separat simulerat adapterbortfall avbröt skanning och labbtest.
 
 På den stationära datorn rapporterade Qt 40 000 µs bearbetat ljud utan fel för en kort testpuls vid fem procents appvolym. Första öppningen av ljudströmmen tog omkring 0,56 s. Förhandslyssningens tidsgräns börjar därför efter öppningen. Kontroll av hörbarheten på laptopen återstår.
 
