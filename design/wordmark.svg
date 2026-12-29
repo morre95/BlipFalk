@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="166" height="48" viewBox="0 0 166 48"><g transform="translate(0 0) scale(0.75)">
+<path fill="#7AA2F7" fill-rule="evenodd" d="M2 14 26 7Q44 3 52 21 62 25 61 39L51 32 41 36 52 38 29 59 32 44 14 53 24 33 6 36 19 23Z M36 24a7 7 0 1 0 14 0 7 7 0 1 0-14 0Z"/>
+<path fill="#7DCFFF" d="M2 14 26 7Q44 3 52 21L44 16 19 23Z"/>
+<circle fill="#9ECE6A" cx="43" cy="24" r="3.6"/>
+</g><text x="56" y="34" fill="#C0CAF5" font-family="Inter" font-size="30" font-weight="700">BlipFalk</text></svg>

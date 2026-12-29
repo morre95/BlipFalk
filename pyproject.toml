@@ -1,0 +1,30 @@
+[project]
+name = "blipfalk"
+version = "0.1.0"
+description = "BlipFalk – lokal mätning av Bluetooth-signal för Omarchy"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "PySide6>=6.8,<7",
+  "bleak>=3,<4",
+  "dbus-fast>=3; sys_platform == 'linux'",
+]
+
+[project.scripts]
+blipfalk = "blipfalk.__main__:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.11"]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+[tool.ruff.lint]
+extend-select = ["I", "UP", "B", "ASYNC"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

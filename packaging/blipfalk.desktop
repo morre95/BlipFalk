@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=BlipFalk
+GenericName=Bluetooth signal monitor
+GenericName[sv]=Signalstyrka för Bluetooth
+Comment=Measure Bluetooth signal from your own device
+Comment[sv]=Mät signalen från din egen Bluetooth-enhet
+Exec=blipfalk
+Icon=blipfalk
+Terminal=false
+StartupWMClass=blipfalk
+Categories=Utility;
+Keywords=Bluetooth;BLE;RSSI;BlueZ;
+StartupNotify=true
