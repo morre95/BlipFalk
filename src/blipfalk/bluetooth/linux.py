@@ -17,6 +17,9 @@ BLUEZ = "org.bluez"
 DBUS = "org.freedesktop.DBus"
 # InterfacesAdded is emitted by ObjectManager at "/", not the Device1 object path.
 RULE = "type='signal',sender='org.bluez'"
+# BlueZ 5.88 removes its 8 dB delta threshold only for a proximity filter.
+# Use the lowest legal RSSI, so even weak valid observations are eligible.
+RSSI_FLOOR = -127
 
 
 def plain(props):
@@ -75,10 +78,18 @@ class LinuxBlueZBackend:
         self.classic = False
         self.emit = None
         self.cache = {}
+        self.labels: dict[str, tuple[str, bool]] = {}
+        self.payload_times: dict[str, float] = {}
         self.path = ""
         self.bus_status = NA
         self.service = NA
         self.failure = None
+
+    def last_payload(self, address: str) -> float | None:
+        return self.payload_times.get(address)
+
+    def label(self, observation):
+        return self.labels.get(observation.address, (observation.name, False))
 
     async def probe(self):
         bus = None
@@ -112,7 +123,9 @@ class LinuxBlueZBackend:
             if ADAPTER in removed and path == self.path:
                 self.failure = "Adaptern kopplades ur."
             if DEVICE in removed:
-                self.cache.pop(path, None)
+                removed_device = self.cache.pop(path, {})
+                self.payload_times.pop(removed_device.get("Address"), None)
+                self.labels.pop(removed_device.get("Address"), None)
             return
         elif msg.member == "PropertiesChanged":
             interface, props, invalid = msg.body
@@ -129,15 +142,30 @@ class LinuxBlueZBackend:
         if not path.startswith(self.path + "/dev_"):
             return
         values = self.cache.setdefault(path, {})
+        previous = values.get("Address")
+        if previous and "Address" in props and props["Address"].value != previous:
+            values.clear()
         values.update(plain(props))
         for key in invalid:
             values.pop(key, None)
+        address = values.get("Address")
+        if previous and previous != address:
+            self.payload_times.pop(previous, None)
+            self.labels.pop(previous, None)
+        if not address:
+            return
+        # Classic discovery can report the phone name after its only RSSI.
+        self.labels[address] = (values.get("Name") or NA, values.get("Icon") == "phone")
+        # Only live, non-empty data fields count here. GetManagedObjects and
+        # unrelated changes (e.g. Name) carry no evidence of a recent advert.
+        if any(key in props and values.get(key) for key in ("ManufacturerData", "ServiceData")):
+            self.payload_times[address] = clock()
         # Never count cached RSSI on another property change, even if Bleak calls back.
-        if "RSSI" not in props or not values.get("Address") or not -127 <= values["RSSI"] <= 20:
+        if "RSSI" not in props or "RSSI" not in values or not RSSI_FLOOR <= values["RSSI"] <= 20:
             return
         self.emit(
             Observation(
-                values["Address"],
+                address,
                 values["RSSI"],
                 clock(),
                 values.get("Name") or NA,
@@ -175,7 +203,7 @@ class LinuxBlueZBackend:
                     ADAPTER,
                     "SetDiscoveryFilter",
                     "a{sv}",
-                    [{"Transport": Variant("s", "bredr")}],
+                    [{"Transport": Variant("s", "bredr"), "RSSI": Variant("n", RSSI_FLOOR)}],
                 )
                 await call(bus, self.path, ADAPTER, "StartDiscovery")
                 self.classic = True
@@ -183,11 +211,14 @@ class LinuxBlueZBackend:
                 passive = mode == MODES[0]
                 if passive and not target.passive:
                     raise RuntimeError("Passivt monitorstöd saknas. Välj Aktiv BLE manuellt.")
-                args = {"adapter": adapter, "filters": {"DuplicateData": True}}
+                args = {"adapter": adapter}
                 if passive:
                     args["or_patterns"] = [
                         (0, AdvertisementDataType.FLAGS, bytes([n])) for n in range(8)
                     ]
+                else:
+                    # DuplicateData affects ManufacturerData/ServiceData, not RSSI.
+                    args["filters"] = {"DuplicateData": True, "RSSI": RSSI_FLOOR}
                 self.scanner = BleakScanner(
                     scanning_mode="passive" if passive else "active", bluez=args
                 )
@@ -215,3 +246,5 @@ class LinuxBlueZBackend:
                 self.bus.disconnect()
                 self.bus = None
             self.cache.clear()
+            self.labels.clear()
+            self.payload_times.clear()

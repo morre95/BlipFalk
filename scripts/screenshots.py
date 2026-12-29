@@ -68,6 +68,10 @@ def take(folder, full=False, preview=False):
             for w, h in [(1280, 800), (1440, 900), (1024, 700)]:
                 win.resize(w, h)
                 snap(f"dashboard-{w}")
+            click(win, "searchMode")
+            snap("search")
+            QTest.keyClick(win, Qt.Key_Escape)
+            QTest.qWait(240)
             for page in [1, 2, 3, 4, 5, 6, 7]:
                 click(win, "nav" + str(page))
                 snap("page" + str(page))
@@ -91,4 +95,5 @@ def take(folder, full=False, preview=False):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         os.environ["XDG_DATA_HOME"] = tmp
+        os.environ["XDG_CONFIG_HOME"] = tmp
         take(Path(sys.argv[1]), "--full" in sys.argv, "--preview" in sys.argv)

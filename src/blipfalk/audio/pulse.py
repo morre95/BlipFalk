@@ -28,6 +28,13 @@ class Pulse:
     def play(self, now, dbm, volume, hz, fast, slow):
         if now < self.next:
             return
+        self._write(volume, hz)
+        self.next = now + period(dbm, fast, slow)
+
+    def preview(self, volume, hz):
+        self._write(volume, hz)
+
+    def _write(self, volume, hz):
         if not self.sink:
             from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QMediaDevices
 
@@ -43,5 +50,6 @@ class Pulse:
             if not self.io:
                 raise RuntimeError("Ljudströmmen kunde inte öppnas.")
         self.sink.setVolume(volume / 100)
-        self.io.write(tone(hz))
-        self.next = now + period(dbm, fast, slow)
+        data = tone(hz)
+        if self.io.write(data) != len(data):
+            raise RuntimeError("Ljudströmmen kunde inte ta emot pulsen.")

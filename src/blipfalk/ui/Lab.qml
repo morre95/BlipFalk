@@ -11,6 +11,7 @@ Sheet {
     }
     property int selection: st.selection
     onSelectionChanged: { own.checked=false; verified.checked=false; note.text=""; proof.text="" }
+    ActionButton { visible: st.comparison.open; text: "Avsluta först jämförelsen i Enheter"; onClicked: win.navigate(1) }
     Card {
         pad: win.small ? 14 : 20
         RowLayout {
@@ -44,7 +45,7 @@ Sheet {
             ActionButton {
                 objectName: "labStart"; primary: true
                 text: guide.running ? "Pausa" : lab.state==="paused" ? "Fortsätt" : lab.state==="ready" ? "Starta steg" : lab.state==="done" ? "Nytt test" : "Starta test"
-                enabled: (st.following || (lab.index===0 && st.scanning && !st.has)) && !st.exporting
+                enabled: (st.following || (lab.index===0 && st.scanning && !st.has)) && !st.exporting && !st.comparison.open
                 onClicked: guide.running ? win.act("pause") : guide.start()
             }
             ActionButton { text: "Hoppa över"; visible: st.testing && lab.index===3; onClicked: win.act("skip") }
@@ -57,9 +58,9 @@ Sheet {
         }
         RowLayout {
             visible: st.testing
-            ActionButton { text: "Mot"; visible: lab.index===4; enabled: guide.running; onClicked: win.val("mark","Mot") }
-            ActionButton { text: "Från"; visible: lab.index===4; enabled: guide.running; onClicked: win.val("mark","Från") }
-            TextField { id: mark; Layout.fillWidth: true; placeholderText: "Manuell markering"; enabled: guide.running }
+            ActionButton { text: "Mot  M"; visible: lab.index===4; enabled: guide.running; selected: lab.lastDirection==="Mot"; onClicked: win.val("mark","Mot") }
+            ActionButton { text: "Från  F"; visible: lab.index===4; enabled: guide.running; selected: lab.lastDirection==="Från"; onClicked: win.val("mark","Från") }
+            TextField { id: mark; objectName: "markText"; Layout.fillWidth: true; placeholderText: "Manuell markering"; enabled: guide.running }
             ActionButton { text: "Markera ("+lab.marks+")"; enabled: guide.running; onClicked: {win.val("mark",mark.text || "Markering"); mark.clear()} }
             ActionButton { text: "Identitet osäker"; onClicked: win.act("uncertain") }
         }

@@ -49,6 +49,49 @@ def test_time_window_hysteresis_and_extremes():
     assert p.add(4, -60).filtered == -55
 
 
+@pytest.mark.parametrize("direction", [-1, 1])
+def test_adaptive_filter_rejects_spikes_and_catches_sustained_changes(direction):
+    baseline = -70
+    change = baseline + 20 * direction
+    adaptive = Processor(Config(method="Adaptiv"))
+    ema = Processor(Config(method="EMA"))
+    for proc in (adaptive, ema):
+        for i in range(12):
+            proc.add(i / 4, baseline)
+        proc.add(3, change)
+    assert abs(adaptive.filtered - baseline) < 0.3 < abs(ema.filtered - baseline)
+    for proc in (adaptive, ema):
+        proc.add(3.25, baseline)
+        for i in range(4):
+            proc.add(3.5 + i / 4, change)
+    assert abs(change - adaptive.filtered) < 3 < abs(change - ema.filtered)
+    assert adaptive.samples[-1].raw == change
+    assert adaptive.add(15, baseline).filtered == baseline
+
+
+def test_adaptive_filter_reduces_stationary_jitter():
+    from statistics import pstdev
+
+    def jitter(method):
+        proc = Processor(Config(method=method))
+        for i, noise in enumerate([0, 2, -1, -2, 1, -1, 2, -2] * 8):
+            proc.add(i / 4, -70 + noise)
+        return pstdev(p.filtered for p in proc.samples)
+
+    assert jitter("Adaptiv") < jitter("EMA")
+
+
+def test_adaptive_turns_on_reproducible_walk():
+    from scripts.compare_filters import run
+
+    adaptive = run("Adaptiv", 4)
+    ema = run("EMA", 4)
+    assert adaptive["turns"] == ema["turns"] == 64
+    assert adaptive["delay"] < ema["delay"]
+    assert adaptive["correct"] >= ema["correct"]
+    assert adaptive["false"] < 0.03
+
+
 def test_statistics_count_gaps_and_empty():
     p = Processor()
     empty = statistics([], 0, 4)

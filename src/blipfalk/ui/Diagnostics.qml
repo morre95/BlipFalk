@@ -19,7 +19,7 @@ Sheet {
             Pairs { values: st.metrics }
         }
     }
-    Note { text: "Prov är RSSI-observationer från operativsystemet. Antalet sända och förlorade radiopaket är okänt." }
+    Note { text: "Signalålder gäller senaste RSSI under följning. Annonsdata kan komma utan RSSI. Åldern för andra adresser gäller senaste RSSI i övriga listan. Antalet sända och förlorade radiopaket är okänt." }
     Card {
         RowLayout {
             Heading { text: "Händelselogg"; Layout.fillWidth: true }

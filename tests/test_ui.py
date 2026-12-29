@@ -6,13 +6,15 @@ from pathlib import Path
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["QT_QUICK_BACKEND"] = "software"
 
-from PySide6.QtCore import Qt, qInstallMessageHandler
+from PySide6.QtCore import QObject, Qt, qInstallMessageHandler
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 
 from blipfalk.__main__ import window
+from blipfalk.bluetooth.base import Observation, clock
 from blipfalk.bluetooth.simulation import SimulationBackend
+from blipfalk.storage.preferences import load
 from scripts.screenshots import click
 
 
@@ -50,8 +52,13 @@ def test_qt_workflow(tmp_path, monkeypatch):
                 key(Qt.Key_Down)
                 key(Qt.Key_Return)
                 QTest.qWait(480)
+                click(win, "Fönster (s)")
+                key(Qt.Key_Up)
+                QTest.qWait(420)
                 click(win, "apply")
                 assert ctl.config.method == "Median"
+                assert ctl.config.window == 5
+                assert not ctl.settings_error and load(True).config == ctl.config
                 click(win, "nav0")
                 key(Qt.Key_Space)
                 key(Qt.Key_L, Qt.ControlModifier)
@@ -61,6 +68,41 @@ def test_qt_workflow(tmp_path, monkeypatch):
                 click(win, "follow")
                 QTest.qWait(600)
                 assert ctl.state["fresh"] and ctl.state["metrics"]["Observationer"] != "0"
+                meter = win.findChild(QObject, "dashboardMeter")
+                count = meter.property("flashes")
+                now = clock()
+                for i in range(6):
+                    ctl.observe(Observation(ctl.selected, -68, now + i / 1000))
+                ctl.observe(Observation(ctl.selected, -55, now))
+                ctl.observe(Observation("unselected", -42, now))
+                assert meter.property("flashes") == count + 6
+                initial = win.visibility()
+                key(Qt.Key_F11)
+                assert win.property("searching") and win.visibility() == win.Visibility.FullScreen
+                assert "SIMULATION MODE" in win.title()
+                key(Qt.Key_Escape)
+                assert not win.property("searching") and win.visibility() == initial
+                win.resize(1024, 700)
+                QTest.qWait(150)
+                click(win, "compare")
+                assert win.property("page") == 1
+                click(win, "closeComparison")
+                click(win, "compare")
+                addr = ctl.selected
+                for raw in (-44, -80, -45):
+                    click(win, "measure")
+                    comparison = ctl.comparison
+                    assert comparison.started is not None
+                    comparison.started = clock() - comparison.duration
+                    comparison.pending.clear()
+                    for offset in range(10):
+                        comparison.observe(Observation(addr, raw, comparison.started + offset))
+                    ctl.refresh()
+                    QTest.qWait(100)
+                assert ctl.state["comparison"]["matches"] == 1
+                click(win, "match0")
+                assert win.property("page") == 0 and ctl.follow and ctl.selected == addr
+                assert ctl.comparison is None
                 click(win, "nav4")
                 click(win, "tests")
                 key(Qt.Key_Down)
@@ -86,11 +128,32 @@ def test_qt_workflow(tmp_path, monkeypatch):
                 )
                 click(win, "open")
                 assert "SIMULATION MODE" in opened[0]
+                ctl.action("experiment", {"value": 4})
+                ctl.action("test", {"own": True, "note": "", "verified": False, "phone": "demo"})
+                QTest.qWait(200)
+                key(Qt.Key_M)
+                assert ctl.state["lab"]["lastDirection"] == "Mot"
+                click(win, "markText")
+                key(Qt.Key_F)
+                assert ctl.state["lab"]["marks"] == 1
+                key(Qt.Key_F11)
+                key(Qt.Key_F)
+                assert ctl.state["lab"]["lastDirection"] == "Från"
+                assert ctl.state["lab"]["marks"] == 2
+                ctl.action("pause", {})
+                key(Qt.Key_M)
+                assert ctl.state["lab"]["lastDirection"] == "Från"
+                key(Qt.Key_F11)
+                assert not win.property("searching") and win.property("page") == 4
+                ctl.action("abort", {})
                 for w, h in [(1024, 700), (1440, 900), (1280, 800)]:
                     win.resize(w, h)
                     QTest.qWait(150)
                     assert not win.grabWindow().isNull()
-                click(win, "scan")
+                click(win, "searchMode")
+                assert win.property("searching")
+                key(Qt.Key_Space)
+                assert not win.property("searching")
                 assert not ctl.scanning and not ctl.follow
                 key(Qt.Key_Q, Qt.ControlModifier)
                 assert not win.isVisible()

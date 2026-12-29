@@ -6,7 +6,7 @@ Sheet {
         Heading { text: "Relativa signalnivåer" }
         Note { text: "Ange fem stigande gränser i dBm, med mellanslag. En stark signal har ett mindre negativt värde. −60 dBm är starkare än −80 dBm." }
         RowLayout {
-            TextField { id: levels; text: st.config.limits.join(" "); font.family: Theme.mono; Layout.fillWidth: true }
+            TextField { id: levels; Component.onCompleted: text=st.config.limits.join(" "); font.family: Theme.mono; Layout.fillWidth: true }
             ActionButton { text: "Spara gränser"; primary: true; enabled: !st.testing; onClicked: win.val("limits",levels.text) }
         }
         Repeater {

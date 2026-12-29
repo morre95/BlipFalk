@@ -27,6 +27,13 @@ class SimulationBackend:
         self.scenario = scenario
         self.seed = seed
 
+    def last_payload(self, address: str) -> float | None:
+        # This backend generates only RSSI observations.
+        return None
+
+    def label(self, observation):
+        return observation.name, False
+
     async def probe(self):
         if self.scenario == "Saknad adapter":
             return []

@@ -10,13 +10,18 @@ from datetime import datetime
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
+from blipfalk import __version__
 from blipfalk.audio.pulse import Pulse
 from blipfalk.bluetooth.base import MODES, NA, BluetoothBackend, clock
 from blipfalk.bluetooth.simulation import SCENARIOS
 from blipfalk.diagnostics.system import environment, status
+from blipfalk.signal.comparison import MIN_DELTA, MIN_SAMPLES, MIN_SPAN, Comparison
 from blipfalk.signal.lab import COMMON, CRITERIA, INSTRUCTIONS, TESTS, Experiment, plan
 from blipfalk.signal.processing import FILTERS, LEVELS, LOST, Config, Processor
+from blipfalk.storage import preferences
 from blipfalk.storage.reports import directory, export, mask
+
+WAITING_RSSI = "Väntar på RSSI"
 
 
 def fmt(v, unit="", digits=1):
@@ -33,6 +38,7 @@ def issue(exc):
 
 class Controller(QObject):
     changed = Signal()
+    sampleArrived = Signal()
 
     def __init__(self, backend: BluetoothBackend, loop):
         super().__init__()
@@ -44,20 +50,29 @@ class Controller(QObject):
         self.writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="blipfalk-export")
         self.adapters = []
         self.adapter = ""
-        self.scan_mode = MODES[0]
+        self.settings_error = ""
+        try:
+            prefs = preferences.load(self.sim)
+        except (ValueError, OSError, RecursionError):
+            prefs = preferences.Preferences()
+            self.settings_error = "Kunde inte läsa inställningarna. Standardvärden används."
+        self.preferred_adapter = prefs.adapter
+        self.scan_mode = prefs.mode
         self.scanning = self.busy = self.follow = self.paired = False
         self.problem = ""
         self.info = {}
         self.devices = {}
+        self.comparison = None
         self.selection_id = 0
         self.selected = ""
         self.reveal = False
-        self.config = Config()
-        self.processor = Processor()
+        self.config = prefs.config
+        self.processor = Processor(self.config)
         self.started = clock()
         self.sound = False
         self.audio = Pulse()
-        self.settings = {"volume": 20, "hz": 720, "fast": 125, "slow": 2000}
+        self.settings = prefs.audio
+        self.preview_until = 0
         self.logs = deque(maxlen=400)
         self.frozen = None
         self.report = ""
@@ -70,6 +85,8 @@ class Controller(QObject):
         self.last = clock()
         self.state = {}
         self.log("INFO", self.mode)
+        if self.settings_error:
+            self.log("WARNING", self.settings_error)
         self.spawn(self.probe())
         self.refresh()
 
@@ -109,8 +126,13 @@ class Controller(QObject):
             try:
                 self.adapters = await self.backend.probe()
                 if not self.adapter and self.adapters:
-                    self.adapter = next(
-                        (a.name for a in self.adapters if a.powered), self.adapters[0].name
+                    available = [a.name for a in self.adapters if a.powered]
+                    self.adapter = (
+                        self.preferred_adapter
+                        if self.preferred_adapter in available
+                        else available[0]
+                        if available
+                        else self.adapters[0].name
                     )
                 error = (
                     ""
@@ -136,6 +158,7 @@ class Controller(QObject):
         self.selected = ""
         self.follow = False
         self.processor = Processor(self.config)
+        self.preview_until = 0
         self.audio.stop()
 
     async def start(self):
@@ -152,6 +175,7 @@ class Controller(QObject):
                     pending.append(observation)
 
             await asyncio.wait_for(self.backend.start(self.adapter, self.scan_mode, receive), 10)
+            self.busy = False
             self.scanning = True
             for observation in pending:
                 self.observe(observation)
@@ -170,6 +194,7 @@ class Controller(QObject):
 
     def stop_follow(self, reason):
         self.follow = False
+        self.preview_until = 0
         self.audio.stop()
         if self.testing:
             self.experiment.finish(clock(), error=reason)
@@ -178,6 +203,7 @@ class Controller(QObject):
     async def stop(self, reason="Skanning stoppad"):
         self.busy = True
         self.scanning = False
+        self.comparison = None
         self.stop_follow(reason)
         try:
             await self.backend.stop()
@@ -196,7 +222,8 @@ class Controller(QObject):
         self.writer.shutdown(wait=True)
 
     def observe(self, o):
-        if not self.scanning or o.paired != self.paired:
+        self.check_resume(clock())
+        if not self.scanning or self.busy or o.paired != self.paired:
             return
         old = self.devices.get(o.address)
         if old and o.t <= old[0].t:
@@ -207,12 +234,17 @@ class Controller(QObject):
             old[2] if old else stamp(),
             stamp(),
         )
+        if self.comparison:
+            self.comparison.observe(o)
         if self.selected != o.address or not self.follow:
             return
         p = self.processor.add(o.t, o.rssi)
         if p:
-            if p.gap:
-                self.log("INFO", "Signalen återkom efter en lucka.")
+            self.sampleArrived.emit()
+            if p.gap or (
+                len(self.processor.samples) == 1 and self.state.get("trend") in (LOST, WAITING_RSSI)
+            ):
+                self.log("INFO", "Nytt RSSI för samma adress. Följningen fortsätter.")
                 if self.testing and self.test == 5:
                     self.experiment.uncertain = True
             self.log("DEBUG", "Ny RSSI-observation · " + self.config.method)
@@ -222,13 +254,22 @@ class Controller(QObject):
     def device_rows(self, now):
         rows = []
         for i, (address, (o, count, first, last)) in enumerate(self.devices.items()):
+            name, phone_hint = self.backend.label(o)
             age = now - o.t
+            payload = self.backend.last_payload(address)
+            payload_age = now - payload if payload is not None else None
+            recent_data = payload_age is not None and payload_age < self.config.stale
+            stale = age >= self.config.stale
+            device_status = "Parkopplad" if o.paired else "Obekräftad"
+            if stale:
+                device_status = "RSSI saknas" if recent_data else "Förlorad"
             rows.append(
                 {
                     "key": i,
-                    "name": mask(o.name),
+                    "name": mask(name),
                     "addr": address if self.reveal else f"••:••:••:••:{address[-5:]}",
                     "kind": o.kind,
+                    "phoneHint": phone_hint,
                     "maker": o.maker,
                     "company": NA if o.company is None else f"0x{o.company:04X}",
                     "uuid": ", ".join(o.services) or NA,
@@ -236,19 +277,55 @@ class Controller(QObject):
                     "count": count,
                     "rssi": o.rssi,
                     "age": age,
+                    "payloadAge": payload_age,
+                    "recentData": recent_data,
                     "bars": sum(o.rssi >= v for v in self.config.limits) + 1,
                     "first": first,
                     "last": last,
                     "selected": address == self.selected,
-                    "stale": age >= self.config.stale,
-                    "status": "Förlorad"
-                    if age >= self.config.stale
-                    else "Parkopplad"
-                    if o.paired
-                    else "Obekräftad",
+                    "stale": stale,
+                    "status": device_status,
                 }
             )
         return rows
+
+    def comparison_state(self, now, rows):
+        test = self.comparison
+        if not test:
+            return {"open": False, "results": []}
+        test.tick(now)
+        results = []
+        if test.done:
+            for address, row in zip(self.devices, rows, strict=True):
+                readings, delta, clear = test.result(address)
+                if not row["selected"] and not any(r.count for r in readings):
+                    continue
+                results.append(
+                    {
+                        "key": row["key"],
+                        "medians": [fmt(r.median) for r in readings],
+                        "counts": [r.count for r in readings],
+                        "delta": delta,
+                        "clear": clear,
+                    }
+                )
+            results.sort(key=lambda r: (not r["clear"], r["delta"] is None, -(r["delta"] or 0)))
+        return {
+            "open": True,
+            "step": len(test.steps),
+            "running": test.started is not None,
+            "done": test.done,
+            "duration": test.duration,
+            "left": math.ceil(test.duration - (now - test.started))
+            if test.started is not None
+            else 0,
+            "seen": len(test.pending),
+            "minimum": MIN_SAMPLES,
+            "span": MIN_SPAN,
+            "threshold": MIN_DELTA,
+            "results": results,
+            "matches": sum(r["clear"] for r in results),
+        }
 
     def lab_state(self, now):
         lab = self.experiment
@@ -277,6 +354,11 @@ class Controller(QObject):
             "result": result,
             "results": rows,
             "marks": len(lab.marks) if lab else 0,
+            "lastDirection": next(
+                (m["label"] for m in reversed(lab.marks) if m["label"] in ("Mot", "Från")), ""
+            )
+            if lab and self.test == 4
+            else "",
             "verified": bool(lab and lab.verified),
             "canIdentify": bool(
                 lab
@@ -297,6 +379,12 @@ class Controller(QObject):
 
     def sound_tick(self):
         now = clock()
+        self.check_resume(now)
+        if self.preview_until > now and not self.follow:
+            return
+        if self.preview_until:
+            self.audio.stop()
+            self.preview_until = 0
         proc = self.processor
         fresh = self.sound and self.follow and proc.samples and proc.trend(now) != LOST
         if not fresh:
@@ -312,25 +400,46 @@ class Controller(QObject):
             self.sound = False
             self.audio.stop()
 
-    def refresh(self):
-        now = clock()
+    def check_resume(self, now):
         if now - self.last > 5 and self.scanning and not self.busy:
             self.busy = True
             self.stop_follow("Möjlig vila eller fördröjning.")
             self.spawn(self.stop("Möjlig vila eller fördröjning. Starta skanningen igen."))
+
+    def refresh(self):
+        now = clock()
+        self.check_resume(now)
         self.last = now
         proc = self.processor
         p = proc.samples[-1] if proc.samples else None
         trend = proc.trend(now)
         fresh = bool(p and self.follow and trend != LOST)
-        if self.testing and not self.busy:
-            self.experiment.tick(now)
-        if trend == LOST and self.follow and self.state.get("trend") != LOST:
-            if self.testing and self.test == 5:
-                self.experiment.uncertain = True
-            self.log("WARNING", "Vald signal förlorad. Inget automatiskt byte.")
         rows = self.device_rows(now)
         current = next((r for r in rows if r["selected"]), {})
+        latest_other = min((row["age"] for row in rows if not row["selected"]), default=None)
+        elapsed = now - (p.t if p else self.started)
+        if self.follow and elapsed >= self.config.stale:
+            # Advertising evidence can explain a missing RSSI value, but it
+            # must never refresh samples, audio, trends or experiment results.
+            trend = WAITING_RSSI if current.get("recentData") else LOST
+            if self.testing and self.test == 5:
+                self.experiment.uncertain = True
+            if self.state.get("trend") != trend:
+                if trend == WAITING_RSSI:
+                    self.log("INFO", f"Annonsdata finns, men inget nytt RSSI på {elapsed:.1f} s.")
+                else:
+                    scope = (
+                        "Andra adresser ger fortfarande RSSI."
+                        if latest_other is not None and latest_other < self.config.stale
+                        else "Inga färska RSSI-värden i den valda enhetslistan."
+                    )
+                    self.log(
+                        "WARNING",
+                        f"Vald adress saknar nytt RSSI sedan {elapsed:.1f} s. "
+                        f"{scope} Skanningen fortsätter.",
+                    )
+        if self.testing and not self.busy:
+            self.experiment.tick(now)
         # Only selected measurements are retained in a series.
         s = proc.live_stats(self.started, now if self.follow or not p else p.t)
         env = {
@@ -367,11 +476,14 @@ class Controller(QObject):
             "Medelintervall": fmt(s["interval"], " s", 2),
             "Längsta uppehåll": fmt(s["longest"] if self.follow or p else None, " s"),
             "Signalålder": fmt(now - p.t if p else None, " s"),
+            "Annonsdataålder": fmt(current.get("payloadAge"), " s"),
+            "Övriga, RSSI-ålder": fmt(latest_other if current else None, " s"),
             "Trend": fmt(p.slope if fresh else None, " dB/s", 2),
         }
         cfg = asdict(self.config)
         cfg["limits"] = list(cfg["limits"])
         self.state = {
+            "version": __version__,
             "sim": self.sim,
             "selection": self.selection_id,
             "mode": self.mode,
@@ -394,6 +506,7 @@ class Controller(QObject):
             "scenario": getattr(self.backend, "scenario", ""),
             "seed": str(getattr(self.backend, "seed", 24)),
             "devices": rows,
+            "comparison": self.comparison_state(now, rows),
             "chosen": current,
             "has": bool(current),
             "fresh": fresh,
@@ -409,6 +522,8 @@ class Controller(QObject):
             "config": cfg,
             "filters": list(FILTERS),
             "audio": self.settings,
+            "settingsError": self.settings_error,
+            "previewing": bool(self.preview_until),
             "lab": self.lab_state(now),
             "logs": [list(x) for x in (self.frozen if self.frozen is not None else self.logs)],
             "frozen": self.frozen is not None,
@@ -436,6 +551,8 @@ class Controller(QObject):
         return {"points": points, "span": now - begin}
 
     def begin_test(self, args):
+        if self.comparison:
+            raise ValueError("Avsluta först jämförelsen i Enheter.")
         discovery = self.test == 0 and self.scanning and not self.selected
         if not discovery and (not self.follow or not self.selected):
             raise ValueError("Välj och följ först din egen enhet.")
@@ -489,6 +606,19 @@ class Controller(QObject):
             self.log("WARNING", issue(exc))
         self.refresh()
 
+    def save_preferences(self):
+        try:
+            prefs = preferences.Preferences(
+                self.config, self.scan_mode, self.preferred_adapter, self.settings
+            )
+            preferences.save(self.sim, prefs)
+            self.settings_error = ""
+        except (ValueError, OSError):
+            self.settings_error = (
+                "Kunde inte spara inställningarna. Ändringen gäller bara den här körningen."
+            )
+            self.log("WARNING", self.settings_error)
+
     def handle(self, name, a):
         now = clock()
         value = a.get("value")
@@ -500,7 +630,16 @@ class Controller(QObject):
                 raise ValueError("Passivt stöd saknas. Välj Aktiv BLE under Inställningar.")
             self.busy = True
             self.spawn(self.stop() if self.scanning else self.start())
+        elif name == "compare" and self.scanning and not self.busy and not self.testing:
+            if self.comparison is None or self.comparison.done:
+                # BR/EDR inquiries can be much less frequent than BLE updates.
+                self.comparison = Comparison(45 if self.scan_mode == MODES[2] else 12)
+        elif name == "measure" and self.comparison and not self.busy:
+            self.comparison.start(now)
+        elif name == "closeComparison":
+            self.comparison = None
         elif name == "select" and self.state["selectable"] and self.scanning:
+            self.comparison = None
             self.clear_selection()
             self.selected = list(self.devices)[value]
             if self.testing:
@@ -585,14 +724,15 @@ class Controller(QObject):
                 self.minutes = value
             else:
                 self.test = value
+        elif name == "preview" and not self.follow and not self.testing:
+            self.audio.stop()
+            self.audio.preview(self.settings["volume"], self.settings["hz"])
+            self.preview_until = clock() + 0.4
         elif name == "audio":
-            if (
-                0 <= a["volume"] <= 100
-                and 100 <= a["hz"] <= 2400
-                and 80 <= a["fast"] <= a["slow"] <= 5000
-            ):
+            if preferences.valid_audio(a):
                 self.settings = a
                 self.log("INFO", "Ljudinställningar uppdaterade.")
+                self.save_preferences()
             else:
                 raise ValueError("Kontrollera pulsintervallen.")
         elif name in ("limits", "config") and not self.testing:
@@ -606,14 +746,20 @@ class Controller(QObject):
             self.processor = Processor(self.config)
             self.started = now
             self.log("INFO", "Ny signalserie med uppdaterade inställningar.")
+            self.save_preferences()
         elif (
             name in ("adapter", "mode", "paired", "scenario", "seed")
             and not self.scanning
             and not self.busy
         ):
             if name == "adapter":
+                if value not in (adapter.name for adapter in self.adapters):
+                    raise ValueError("Välj en tillgänglig adapter.")
                 self.adapter = value
+                self.preferred_adapter = value
             elif name == "mode":
+                if value not in MODES:
+                    raise ValueError("Välj en skanningsmetod.")
                 self.scan_mode = value
             elif name == "paired":
                 self.paired = not self.paired
@@ -621,6 +767,8 @@ class Controller(QObject):
                 self.backend.scenario = value
             elif name == "seed" and self.sim:
                 self.backend.seed = int(value)
+            if name in ("adapter", "mode"):
+                self.save_preferences()
             self.clear_selection()
             self.devices.clear()
             self.experiment = None

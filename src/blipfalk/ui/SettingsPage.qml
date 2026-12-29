@@ -4,14 +4,17 @@ import QtQuick.Layouts
 Sheet {
     id: sheet
     readonly property bool edit: !st.scanning && !st.busy
+    Note { visible: !!st.settingsError; text: st.settingsError; color: Theme.warn }
     component NumberField: ColumnLayout {
         property string label
+        property int initialValue
         property alias value: field.value
+        Component.onCompleted: field.value=initialValue
         property alias from: field.from
         property alias to: field.to
         Layout.fillWidth: true
         Caption { text: label; size: 13; color: Theme.sub }
-        SpinBox { id: field; editable: true; Layout.fillWidth: true; from: 1; to: 100 }
+        SpinBox { id: field; objectName: label; editable: true; Layout.fillWidth: true; from: 1; to: 100 }
     }
     Card {
         Heading { text: "Skanning" }
@@ -38,26 +41,42 @@ Sheet {
         enabled: !st.testing
         RowLayout {
             Heading { text: "Signalfilter"; Layout.fillWidth: true }
-            Pick { id: filter; objectName: "filter"; model: st.filters; currentIndex: 2; Layout.preferredWidth: 210 }
+            Pick {
+                id: filter; objectName: "filter"; Layout.preferredWidth: 210
+                Component.onCompleted: {
+                    model=st.filters
+                    currentIndex=model.indexOf(st.config.method)
+                }
+            }
         }
+        Note { visible: filter.currentText==="Adaptiv"; text: "Dämpar tillfälliga hopp. Flera prov åt samma håll ger snabbare utslag." }
         RowLayout {
             spacing: 12
-            NumberField { id: windowTime; label: "Fönster (s)"; value: st.config.window; to: 60 }
-            NumberField { id: minimum; label: "Minst prov"; value: st.config.minimum; from: 2 }
-            NumberField { id: stale; label: "Förlust (s)"; value: st.config.stale; to: 120 }
-            NumberField { id: threshold; label: "Trend (0,1 dB/s)"; value: st.config.threshold*10; to: 200 }
-            NumberField { id: hyst; label: "Hysteres (dB)"; value: st.config.hysteresis; from: 0; to: 10 }
+            NumberField { id: windowTime; label: "Fönster (s)"; initialValue: st.config.window; to: 60 }
+            NumberField { id: minimum; label: "Minst prov"; initialValue: st.config.minimum; from: 2 }
+            NumberField { id: stale; label: "Förlust (s)"; initialValue: st.config.stale; to: 120 }
+            NumberField { id: threshold; label: "Trend (0,1 dB/s)"; initialValue: st.config.threshold*10; to: 200 }
+            NumberField { id: hyst; label: "Hysteres (dB)"; initialValue: st.config.hysteresis; from: 0; to: 10 }
         }
-        ActionButton { objectName: "apply"; text: "Använd och börja ny signalserie"; onClicked: win.act("config",{method:filter.currentText,window:windowTime.value,minimum:minimum.value,stale:stale.value,threshold:threshold.value/10,hysteresis:hyst.value}) }
+        ActionButton { objectName: "apply"; text: "Spara och börja ny signalserie"; onClicked: win.act("config",{method:filter.currentText,window:windowTime.value,minimum:minimum.value,stale:stale.value,threshold:threshold.value/10,hysteresis:hyst.value}) }
     }
     Card {
         Heading { text: "Ljudpulser" }
         RowLayout {
-            NumberField { id: vol; label: "Volym (%)"; value: st.audio.volume; from: 0 }
-            NumberField { id: hz; label: "Tonhöjd (Hz)"; value: st.audio.hz; from: 100; to: 2400 }
-            NumberField { id: fast; label: "Kortast (ms)"; value: st.audio.fast; from: 80; to: 5000 }
-            NumberField { id: slow; label: "Längst (ms)"; value: st.audio.slow; from: 80; to: 5000 }
+            NumberField { id: vol; label: "Volym (%)"; initialValue: st.audio.volume; from: 0 }
+            NumberField { id: hz; label: "Tonhöjd (Hz)"; initialValue: st.audio.hz; from: 100; to: 2400 }
+            NumberField { id: fast; label: "Kortast (ms)"; initialValue: st.audio.fast; from: 80; to: 5000 }
+            NumberField { id: slow; label: "Längst (ms)"; initialValue: st.audio.slow; from: 80; to: 5000 }
         }
-        ActionButton { text: "Spara ljudinställningar"; onClicked: win.act("audio",{volume:vol.value,hz:hz.value,fast:fast.value,slow:slow.value}) }
+        RowLayout {
+            ActionButton { text: "Spara ljudinställningar"; onClicked: win.act("audio",{volume:vol.value,hz:hz.value,fast:fast.value,slow:slow.value}) }
+            ActionButton {
+                text: "Prova sparat ljud"
+                enabled: !st.previewing && !st.following && !st.testing
+                tip: "Spela en kort puls utan att följa en enhet"
+                onClicked: win.act("preview")
+            }
+        }
     }
+    Note { text: "Skanningsmetod, adapter, filter, nivåer och ljudinställningar sparas lokalt. Simuleringen har egna inställningar. Adresser och valda enheter sparas aldrig här."; size: 13 }
 }
